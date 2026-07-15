@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 질의응답</title>
+  <style>
+    /* ── 리셋 & 기본 ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px 64px;
+    }
+
+    /* ── 헤더 ── */
+    header {
+      width: 100%;
+      max-width: 800px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 28px;
+    }
+
+    header h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #1a1a2e;
+    }
+
+    /* ── 상태 표시등 ── */
+    #status-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.8rem;
+      color: #555;
+      background: #fff;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid #e0e0e0;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    }
+
+    #dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #ccc;
+      transition: background 0.4s;
+      flex-shrink: 0;
+    }
+    #dot.ok   { background: #22c55e; box-shadow: 0 0 6px #22c55e88; }
+    #dot.fail { background: #ef4444; box-shadow: 0 0 6px #ef444488; }
+    #dot.spin { background: #f59e0b; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    /* ── 카드 ── */
+    .card {
+      width: 100%;
+      max-width: 800px;
+      background: #fff;
+      border-radius: 16px;
+      border: 1px solid #e5e7eb;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+      padding: 24px;
+      margin-bottom: 16px;
+    }
+
+    .card label {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 8px;
+    }
+
+    textarea, input[type="text"] {
+      width: 100%;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      color: #1a1a2e;
+      background: #fafafa;
+      resize: vertical;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      outline: none;
+    }
+    textarea:focus, input[type="text"]:focus {
+      border-color: #6366f1;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+      background: #fff;
+    }
+
+    #question  { height: 72px;  resize: none; }
+    #context   { height: 140px; }
+
+    /* ── 버튼 ── */
+    #send-btn {
+      width: 100%;
+      max-width: 800px;
+      padding: 14px;
+      background: #6366f1;
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s, opacity 0.2s;
+      margin-bottom: 16px;
+    }
+    #send-btn:hover:not(:disabled) { background: #4f46e5; }
+    #send-btn:active:not(:disabled) { transform: scale(0.98); }
+    #send-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    /* ── 답변 영역 ── */
+    #answer-card { display: none; }
+    #answer-card.visible { display: block; }
+
+    #answer {
+      min-height: 80px;
+      max-height: 480px;
+      overflow-y: auto;
+      font-size: 0.97rem;
+      line-height: 1.8;
+      color: #1a1a2e;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    #answer:empty::before {
+      content: '답변을 기다리는 중…';
+      color: #9ca3af;
+      font-style: italic;
+    }
+
+    /* 커서 깜빡이기 */
+    #cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      background: #6366f1;
+      margin-left: 2px;
+      vertical-align: text-bottom;
+      animation: blink 0.8s step-end infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+    #cursor.hidden { display: none; }
+
+    /* ── 구분선 ── */
+    .divider {
+      width: 100%;
+      max-width: 800px;
+      border: none;
+      border-top: 1px solid #e5e7eb;
+      margin: 4px 0 16px;
+    }
+
+    /* ── 오프라인 배너 ── */
+    #offline-banner {
+      display: none;
+      width: 100%;
+      max-width: 800px;
+      background: #fef2f2;
+      border: 1px solid #fca5a5;
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: #b91c1c;
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    #offline-banner.visible { display: block; }
+
+    /* ── Demo 배지 ── */
+    #demo-badge {
+      width: 100%;
+      max-width: 800px;
+      background: #ede9fe;
+      border: 1px solid #c4b5fd;
+      border-radius: 8px;
+      padding: 6px 14px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #5b21b6;
+      margin-bottom: 16px;
+      letter-spacing: 0.02em;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══ 로그인 오버레이 ══ -->
+<div id="login-overlay">
+  <div id="login-card">
+    <h2>기획팀 AI 시스템</h2>
+    <p>부서 구성원만 접속할 수 있습니다.</p>
+    <div id="login-error"></div>
+    <input type="text" id="login-username" placeholder="아이디" autocomplete="username" />
+    <input type="password" id="login-password" placeholder="비밀번호" autocomplete="current-password" />
+    <button id="login-btn">로그인</button>
+    <a href="#" id="find-link">아이디 / 비밀번호 찾기</a>
+  </div>
+</div>
+
+<!-- ══ 찾기 모달 ══ -->
+<div id="find-modal" class="hidden">
+  <div id="find-modal-card">
+    <p>관리자에게 문의하세요<br>☎️ 8027</p>
+    <button id="find-modal-close">확인</button>
+  </div>
+</div>
+
+<!-- ══ 주소 설정 (여기만 수정) ══════════════════════════════════════ -->
+<script>
+  const BE = "http://127.0.0.1:8000";
+</script>
+<!-- ═══════════════════════════════════════════════════════════════ -->
+
+<!-- ══ 공간 챗봇 영역 스타일 ══ -->
+<style>
+  #chatbot-section {
+    width: 100%;
+    max-width: 800px;
+    margin-bottom: 32px;
+  }
+  #chatbot-section h2 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 12px;
+    color: #1a1a2e;
+  }
+  #chatbot-row {
+    display: flex;
+    gap: 8px;
+  }
+  #chatbot-input {
+    flex: 1;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    color: #1a1a2e;
+    background: #fafafa;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  #chatbot-input:focus {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+    background: #fff;
+  }
+  #chatbot-send {
+    padding: 12px 20px;
+    background: #6366f1;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s, opacity 0.2s;
+  }
+  #chatbot-send:hover:not(:disabled) { background: #4f46e5; }
+  #chatbot-send:disabled { opacity: 0.55; cursor: not-allowed; }
+  #chatbot-answer {
+    margin-top: 12px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 16px;
+    font-size: 0.95rem;
+    line-height: 1.8;
+    color: #1a1a2e;
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: none;
+  }
+  #chatbot-answer.visible { display: block; }
+  #chatbot-sources {
+    margin-top: 8px;
+    font-size: 0.8rem;
+    color: #6b7280;
+  }
+  #chatbot-sources span {
+    display: inline-block;
+    background: #f3f4f6;
+    border-radius: 6px;
+    padding: 2px 8px;
+    margin: 2px 3px;
+  }
+
+
+  /* ── 모드 토글 ── */
+  #chatbot-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  #chatbot-topbar h2 { margin-bottom: 0; }
+  #mode-toggle {
+    display: flex;
+    background: #f3f4f6;
+    border: 1px solid #e5e7eb;
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .mode-btn {
+    padding: 5px 16px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: #6b7280;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.18s;
+    white-space: nowrap;
+  }
+  .mode-btn.active {
+    background: #6366f1;
+    color: #fff;
+    box-shadow: 0 1px 4px rgba(99,102,241,0.35);
+  }
+
+  /* ── 공간 목록 섹션 ── */
+  #space-section {
+    width: 100%;
+    max-width: 800px;
+    margin-bottom: 32px;
+  }
+  #space-section h2 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 14px;
+    color: #1a1a2e;
+  }
+
+  /* 집계 카드 */
+  #stat-cards {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .stat-card {
+    flex: 1;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 14px 16px;
+    text-align: center;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.05);
+  }
+  .stat-val {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #6366f1;
+  }
+  .stat-label {
+    font-size: 0.75rem;
+    color: #6b7280;
+    margin-top: 4px;
+  }
+
+  /* 필터 행 */
+  #filter-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    align-items: center;
+  }
+  #filter-search {
+    flex: 1;
+    min-width: 140px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    background: #fafafa;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  #filter-search:focus { border-color: #6366f1; background: #fff; }
+  #filter-row select {
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    background: #fafafa;
+    outline: none;
+    cursor: pointer;
+  }
+  #filter-reset {
+    padding: 8px 14px;
+    background: #f3f4f6;
+    color: #374151;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+  #filter-reset:hover { background: #e5e7eb; }
+  #csv-btn {
+    padding: 8px 14px;
+    background: #10b981;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  #csv-btn:hover { background: #059669; }
+
+  /* 테이블 */
+  #table-wrap {
+    overflow-x: auto;
+    border-radius: 12px;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.05);
+  }
+  #space-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    font-size: 0.88rem;
+  }
+  #space-table thead tr {
+    background: #f9fafb;
+    border-bottom: 2px solid #e5e7eb;
+  }
+  #space-table th {
+    padding: 10px 12px;
+    text-align: left;
+    font-weight: 600;
+    color: #374151;
+    white-space: nowrap;
+  }
+  #space-table td {
+    padding: 9px 12px;
+    border-bottom: 1px solid #f3f4f6;
+    color: #1a1a2e;
+  }
+  #space-table tbody tr:last-child td { border-bottom: none; }
+  #space-table tbody tr:hover td { background: #f5f3ff; }
+  #space-table .col-num { text-align: right; }
+  #no-rows {
+    text-align: center;
+    padding: 24px;
+    color: #9ca3af;
+    font-style: italic;
+  }
+
+  /* ── 정렬 헤더 ── */
+  #space-table th.th-sort {
+    cursor: pointer;
+    user-select: none;
+  }
+  #space-table th.th-sort:hover { background: #f0f0ff; }
+  .sort-icon { font-size: 0.7rem; margin-left: 4px; color: #6366f1; }
+
+  /* ── 부서별 면적 막대 ── */
+  #dept-chart-wrap {
+    margin-top: 20px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 16px 20px;
+  }
+  #dept-chart-wrap h3 {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #374151;
+    margin-bottom: 12px;
+  }
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    font-size: 0.82rem;
+  }
+  .bar-label { width: 80px; text-align: right; color: #374151; flex-shrink: 0; }
+  .bar-track { flex: 1; background: #f3f4f6; border-radius: 4px; height: 18px; overflow: hidden; }
+  .bar-fill  { height: 100%; background: #6366f1; border-radius: 4px; transition: width 0.4s; }
+  .bar-val   { width: 90px; color: #6b7280; flex-shrink: 0; }
+
+  /* ── 로그인 오버레이 ── */
+  #login-overlay {
+    position: fixed;
+    inset: 0;
+    background: #f0f2f5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+  #login-overlay.hidden { display: none; }
+  #login-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 16px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.10);
+    padding: 40px 36px;
+    width: 100%;
+    max-width: 380px;
+    text-align: center;
+  }
+  #login-card h2 {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #1a1a2e;
+    margin-bottom: 6px;
+  }
+  #login-card p {
+    font-size: 0.84rem;
+    color: #6b7280;
+    margin-bottom: 24px;
+  }
+  #login-username, #login-password {
+    display: block;
+    width: 100%;
+    margin-bottom: 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    color: #1a1a2e;
+    background: #fafafa;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  #login-username:focus, #login-password:focus {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+    background: #fff;
+  }
+  #login-btn {
+    width: 100%;
+    padding: 13px;
+    background: #6366f1;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 0.97rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.2s, opacity 0.2s;
+    margin-top: 4px;
+  }
+  #login-btn:hover:not(:disabled) { background: #4f46e5; }
+  #login-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  #login-error {
+    color: #b91c1c;
+    font-size: 0.84rem;
+    min-height: 20px;
+    margin-bottom: 10px;
+  }
+  #find-link {
+    display: block;
+    margin-top: 16px;
+    font-size: 0.82rem;
+    color: #6366f1;
+    text-decoration: none;
+  }
+  #find-link:hover { text-decoration: underline; }
+  #find-modal {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.35);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1100;
+  }
+  #find-modal.hidden { display: none; }
+  #find-modal-card {
+    background: #fff; border-radius: 14px; padding: 32px 28px;
+    text-align: center; max-width: 300px; width: 90%;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.15);
+  }
+  #find-modal-card p { font-size: 1rem; color: #1a1a2e; margin-bottom: 20px; line-height: 1.6; }
+  #find-modal-close {
+    padding: 10px 28px; background: #6366f1; color: #fff; border: none;
+    border-radius: 8px; font-size: 0.95rem; font-weight: 600;
+    cursor: pointer; font-family: inherit;
+  }
+  #find-modal-close:hover { background: #4f46e5; }
+</style>
+
+<header>
+  <h1>AI 질의응답</h1>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <span id="user-label" style="font-size:0.82rem;color:#6b7280;"></span>
+    <button id="logout-btn" style="padding:5px 14px;background:transparent;border:1px solid #d1d5db;border-radius:999px;font-size:0.8rem;color:#374151;cursor:pointer;font-family:inherit;">로그아웃</button>
+    <div id="status-wrap">
+      <div id="dot" class="spin"></div>
+      <span id="status-text">연결 확인 중…</span>
+    </div>
+  </div>
+</header>
+
+<div id="demo-badge">🟣 Demo Mode · 샘플 공간 데이터 (11개)</div>
+<div id="offline-banner">⚠️ 백엔드(:8000)가 꺼져 있어요. 터미널에서 <code>python app.py</code> 를 실행하세요.</div>
+
+<!-- ══ 공간 챗봇 ══ -->
+<section id="chatbot-section">
+  <div id="chatbot-topbar">
+    <h2>🏥 공간 챗봇</h2>
+    <div id="mode-toggle">
+      <button class="mode-btn" id="btn-vibe">바이브</button>
+      <button class="mode-btn active" id="btn-harness">하네스</button>
+    </div>
+  </div>
+  <div id="chatbot-row">
+    <input
+      type="text"
+      id="chatbot-input"
+      placeholder="예: 약제부 어디 있어? / 물 끓이는 설비있는 곳? / 본관 1층에 뭐 있어?"
+    />
+    <button id="chatbot-send" disabled>보내기</button>
+  </div>
+  <div id="chatbot-answer"></div>
+  <div id="chatbot-sources"></div>
+</section>
+
+<hr class="divider" />
+
+<!-- ══ 공간 목록 ══ -->
+<section id="space-section">
+  <h2>📋 보조: 공간 목록</h2>
+
+  <div id="stat-cards">
+    <div class="stat-card"><div class="stat-val" id="stat-count">–</div><div class="stat-label">공간 개수</div></div>
+    <div class="stat-card"><div class="stat-val" id="stat-sum">–</div><div class="stat-label">면적 합계 (㎡)</div></div>
+    <div class="stat-card"><div class="stat-val" id="stat-avg">–</div><div class="stat-label">평균 면적 (㎡)</div></div>
+  </div>
+
+  <div id="filter-row">
+    <input type="text" id="filter-search" placeholder="공간명·위치 검색" />
+    <select id="filter-dept"><option value="">부서 전체</option></select>
+    <select id="filter-type"><option value="">구분 전체</option></select>
+    <button id="filter-reset">초기화</button>
+    <button id="csv-btn">CSV 다운로드</button>
+  </div>
+
+  <div id="table-wrap">
+    <table id="space-table">
+      <thead>
+        <tr>
+          <th>공간코드</th>
+          <th class="th-sort" data-key="공간명">공간명 <span class="sort-icon" data-icon="공간명"></span></th>
+          <th>위치</th>
+          <th class="th-sort col-num" data-key="면적">면적(㎡) <span class="sort-icon" data-icon="면적"></span></th>
+          <th>부서</th>
+          <th>구분</th>
+        </tr>
+      </thead>
+      <tbody id="space-tbody"></tbody>
+    </table>
+  </div>
+
+  <div id="dept-chart-wrap">
+    <h3>📊 부서별 면적 합계</h3>
+    <div id="dept-chart"></div>
+  </div>
+</section>
+
+<hr class="divider" />
+
+<!-- 질문 입력 -->
+<div class="card">
+  <label for="question">질문</label>
+  <textarea id="question" placeholder="질문을 입력하세요…"></textarea>
+</div>
+
+<!-- 참고 자료 입력 -->
+<div class="card">
+  <label for="context">참고 자료</label>
+  <textarea id="context" placeholder="AI가 참고할 자료를 여기에 붙여넣으세요…"></textarea>
+</div>
+
+<!-- 전송 버튼 -->
+<button id="send-btn">답변 생성</button>
+
+<hr class="divider" />
+
+<!-- 답변 영역 -->
+<div class="card" id="answer-card">
+  <label>답변</label>
+  <div id="answer"></div><span id="cursor" class="hidden"></span>
+</div>
+
+<script>
+  /* ── 인증 ── */
+  let _authToken = sessionStorage.getItem('auth_token') || null;
+  let _authUser  = sessionStorage.getItem('auth_user')  || null;
+
+  function authHeaders() {
+    return _authToken ? { 'Authorization': `Bearer ${_authToken}` } : {};
+  }
+
+  async function authFetch(url, options = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}), ...authHeaders() };
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      _authToken = null;
+      _authUser  = null;
+      sessionStorage.removeItem('auth_token');
+      sessionStorage.removeItem('auth_user');
+      showLogin();
+      throw new Error('세션이 만료되었습니다. 다시 로그인하세요.');
+    }
+    return res;
+  }
+
+  const loginOverlay = document.getElementById('login-overlay');
+  const userLabel    = document.getElementById('user-label');
+  const logoutBtn    = document.getElementById('logout-btn');
+
+  function showLogin() {
+    loginOverlay.classList.remove('hidden');
+    setTimeout(() => document.getElementById('login-username').focus(), 50);
+  }
+
+  function hideLogin() {
+    loginOverlay.classList.add('hidden');
+    if (_authUser && userLabel) userLabel.textContent = _authUser;
+  }
+
+  async function doLogin() {
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    const errorEl  = document.getElementById('login-error');
+    const loginBtn = document.getElementById('login-btn');
+
+    if (!username || !password) { errorEl.textContent = '아이디와 비밀번호를 입력하세요.'; return; }
+
+    loginBtn.disabled    = true;
+    loginBtn.textContent = '로그인 중…';
+    errorEl.textContent  = '';
+
+    try {
+      const res = await fetch(BE + '/api/login', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ username, password }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        errorEl.textContent = data.detail || '로그인 실패';
+        return;
+      }
+      const data = await res.json();
+      _authToken = data.token;
+      _authUser  = data.username;
+      sessionStorage.setItem('auth_token', _authToken);
+      sessionStorage.setItem('auth_user',  _authUser);
+      hideLogin();
+      checkHealth();
+      loadSpaceData();
+    } catch (err) {
+      errorEl.textContent = `[오류] ${err.message}`;
+    } finally {
+      loginBtn.disabled    = false;
+      loginBtn.textContent = '로그인';
+    }
+  }
+
+  async function doLogout() {
+    try {
+      await fetch(BE + '/api/logout', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      });
+    } catch { /* ignore */ }
+    _authToken = null;
+    _authUser  = null;
+    sessionStorage.removeItem('auth_token');
+    sessionStorage.removeItem('auth_user');
+    if (userLabel) userLabel.textContent = '';
+    showLogin();
+  }
+
+  document.getElementById('login-btn').addEventListener('click', doLogin);
+  document.getElementById('login-password').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') doLogin();
+  });
+  logoutBtn.addEventListener('click', doLogout);
+
+  document.getElementById('find-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('find-modal').classList.remove('hidden');
+  });
+  document.getElementById('find-modal-close').addEventListener('click', () => {
+    document.getElementById('find-modal').classList.add('hidden');
+  });
+
+  if (_authToken) { hideLogin(); } else { showLogin(); }
+
+  /* ── 공간 챗봇 ── */
+  const chatInput   = document.getElementById('chatbot-input');
+  const chatSend    = document.getElementById('chatbot-send');
+  const chatAnswer  = document.getElementById('chatbot-answer');
+  const chatSources = document.getElementById('chatbot-sources');
+  const btnVibe     = document.getElementById('btn-vibe');
+  const btnHarness  = document.getElementById('btn-harness');
+
+  let bareMode = false; // false = 하네스(RAG+출처), true = 바이브(모델만)
+
+  function setMode(vibe) {
+    bareMode = vibe;
+    btnVibe.classList.toggle('active', vibe);
+    btnHarness.classList.toggle('active', !vibe);
+    chatSources.innerHTML = '';  // 모드 전환 시 출처 초기화
+  }
+  btnVibe.addEventListener('click',    () => setMode(true));
+  btnHarness.addEventListener('click', () => setMode(false));
+
+  async function sendChatbot() {
+    const question = chatInput.value.trim();
+    if (!question) { chatInput.focus(); return; }
+
+    chatSend.disabled = true;
+    chatSend.textContent = '생성 중…';
+    chatAnswer.textContent = '';
+    chatAnswer.classList.remove('visible');
+    chatSources.innerHTML = '';
+
+    try {
+      const res = await authFetch(BE + '/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, bare: bareMode }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      chatAnswer.textContent = data.answer;
+      chatAnswer.classList.add('visible');
+
+      if (!bareMode && data.sources && data.sources.length > 0) {
+        chatSources.innerHTML = '출처: ' + data.sources.map((r, i) => {
+          const pct = data.scores ? ` ${(data.scores[i] * 100).toFixed(0)}%` : '';
+          return `<span>${r['공간명']} · ${r['위치']} · ${r['면적']}㎡${pct}</span>`;
+        }).join('');
+      }
+    } catch (err) {
+      chatAnswer.textContent = `[오류] ${err.message}`;
+      chatAnswer.classList.add('visible');
+    } finally {
+      chatSend.disabled = false;
+      chatSend.textContent = '보내기';
+    }
+  }
+
+  function updateSendBtn() {
+    chatSend.disabled = chatInput.value.trim() === '';
+  }
+  chatInput.addEventListener('input', updateSendBtn);
+
+  chatSend.addEventListener('click', sendChatbot);
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !chatSend.disabled) sendChatbot();
+  });
+
+  /* ── 요소 참조 ── */
+  const dot        = document.getElementById('dot');
+  const statusText = document.getElementById('status-text');
+  const sendBtn    = document.getElementById('send-btn');
+  const questionEl = document.getElementById('question');
+  const contextEl  = document.getElementById('context');
+  const answerEl   = document.getElementById('answer');
+  const answerCard = document.getElementById('answer-card');
+  const cursor     = document.getElementById('cursor');
+
+  /* ── 상태 표시등 ── */
+  function setStatus(state, text) {
+    dot.className = state; // 'ok' | 'fail' | 'spin'
+    statusText.textContent = text;
+  }
+
+  /* ── 서버 헬스 체크 ── */
+  const offlineBanner = document.getElementById('offline-banner');
+
+  async function checkHealth() {
+    setStatus('spin', '연결 확인 중…');
+    try {
+      const res = await fetch(BE + '/health', { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        setStatus('ok', '서버 연결됨');
+        offlineBanner.classList.remove('visible');
+      } else {
+        setStatus('fail', `서버 오류 (${res.status})`);
+        offlineBanner.classList.add('visible');
+      }
+    } catch {
+      setStatus('fail', '서버 연결 실패');
+      offlineBanner.classList.add('visible');
+    }
+  }
+
+  if (_authToken) checkHealth();
+
+  /* ── 전송 버튼 ── */
+  sendBtn.addEventListener('click', async () => {
+    const question = questionEl.value.trim();
+    const context  = contextEl.value.trim();
+
+    if (!question) {
+      questionEl.focus();
+      return;
+    }
+
+    // UI 초기화
+    answerEl.textContent = '';
+    cursor.classList.remove('hidden');
+    answerCard.classList.add('visible');
+    sendBtn.disabled = true;
+    sendBtn.textContent = '생성 중…';
+
+    try {
+      const res = await authFetch(BE + '/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, context }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      let   buffer  = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+
+        // SSE 라인 파싱
+        const lines = buffer.split('\n');
+        buffer = lines.pop(); // 마지막 불완전 라인 보존
+
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const raw = line.slice(5).trim();
+          if (raw === '[DONE]') {
+            cursor.classList.add('hidden');
+            break;
+          }
+          try {
+            const obj = JSON.parse(raw);
+            if (obj.token) {
+              answerEl.textContent += obj.token;
+              // 자동 스크롤
+              answerEl.scrollTop = answerEl.scrollHeight;
+            }
+            if (obj.error) {
+              answerEl.textContent += `\n[오류] ${obj.error}`;
+              cursor.classList.add('hidden');
+            }
+          } catch { /* JSON 파싱 실패 무시 */ }
+        }
+      }
+    } catch (err) {
+      answerEl.textContent = `[연결 오류] ${err.message}`;
+      setStatus('fail', '서버 연결 실패');
+    } finally {
+      cursor.classList.add('hidden');
+      sendBtn.disabled = false;
+      sendBtn.textContent = '답변 생성';
+    }
+  });
+
+  /* Ctrl+Enter 단축키 */
+  questionEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sendBtn.click();
+  });
+
+  /* ── 공간 목록 테이블 ── */
+  let allRows = [];
+  let filteredRows = [];
+  let sortKey = null;
+  let sortDir = 1; // 1 = 오름차순, -1 = 내림차순
+
+  const filterSearch = document.getElementById('filter-search');
+  const filterDept   = document.getElementById('filter-dept');
+  const filterType   = document.getElementById('filter-type');
+  const filterReset  = document.getElementById('filter-reset');
+  const csvBtn       = document.getElementById('csv-btn');
+  const tbody        = document.getElementById('space-tbody');
+  const statCount    = document.getElementById('stat-count');
+  const statSum      = document.getElementById('stat-sum');
+  const statAvg      = document.getElementById('stat-avg');
+
+  async function loadSpaceData() {
+    try {
+      const res = await authFetch(BE + '/api/data');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      allRows = data.rows;
+
+      // 드롭다운 자동 채움
+      const depts = [...new Set(allRows.map(r => r['부서']))].sort();
+      const types = [...new Set(allRows.map(r => r['구분']))].sort();
+      depts.forEach(d => filterDept.insertAdjacentHTML('beforeend', `<option value="${d}">${d}</option>`));
+      types.forEach(t => filterType.insertAdjacentHTML('beforeend', `<option value="${t}">${t}</option>`));
+
+      // 정렬 헤더 이벤트
+      document.querySelectorAll('#space-table th.th-sort').forEach(th => {
+        th.addEventListener('click', () => {
+          const key = th.dataset.key;
+          if (sortKey === key) { sortDir *= -1; }
+          else { sortKey = key; sortDir = 1; }
+          applyFilter();
+        });
+      });
+
+      renderBarChart(allRows);
+      applyFilter();
+    } catch (e) {
+      tbody.innerHTML = `<tr><td colspan="6" id="no-rows">데이터 로드 실패: ${e.message}</td></tr>`;
+    }
+  }
+
+  function applyFilter() {
+    const kw   = filterSearch.value.trim().toLowerCase();
+    const dept = filterDept.value;
+    const type = filterType.value;
+
+    filteredRows = allRows.filter(r => {
+      const matchKw   = !kw   || r['공간명'].includes(kw) || r['위치'].toLowerCase().includes(kw);
+      const matchDept = !dept || r['부서'] === dept;
+      const matchType = !type || r['구분'] === type;
+      return matchKw && matchDept && matchType;
+    });
+
+    if (sortKey) {
+      filteredRows.sort((a, b) => {
+        const va = a[sortKey], vb = b[sortKey];
+        if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sortDir;
+        return String(va).localeCompare(String(vb), 'ko') * sortDir;
+      });
+    }
+
+    renderTable();
+    renderStats();
+  }
+
+  function renderTable() {
+    // 정렬 아이콘 갱신
+    document.querySelectorAll('.sort-icon').forEach(el => {
+      const key = el.dataset.icon;
+      el.textContent = sortKey === key ? (sortDir === 1 ? ' ▲' : ' ▼') : '';
+    });
+
+    if (filteredRows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" id="no-rows">조건에 맞는 공간이 없습니다.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = filteredRows.map(r => `
+      <tr>
+        <td>${r['공간코드']}</td>
+        <td>${r['공간명']}</td>
+        <td>${r['위치']}</td>
+        <td class="col-num">${r['면적'].toLocaleString()}</td>
+        <td>${r['부서']}</td>
+        <td>${r['구분']}</td>
+      </tr>`).join('');
+  }
+
+  function renderStats() {
+    const n   = filteredRows.length;
+    const sum = filteredRows.reduce((a, r) => a + (Number(r['면적']) || 0), 0);
+    const avg = n ? (sum / n) : 0;
+    statCount.textContent = n.toLocaleString();
+    statSum.textContent   = sum.toLocaleString();
+    statAvg.textContent   = avg.toFixed(1);
+  }
+
+  function downloadCSV() {
+    const headers = ['공간코드', '공간명', '위치', '면적(㎡)', '부서', '구분'];
+    const lines = [
+      headers.join(','),
+      ...filteredRows.map(r =>
+        [r['공간코드'], r['공간명'], r['위치'], r['면적'], r['부서'], r['구분']]
+          .map(v => `"${String(v).replace(/"/g, '""')}"`)
+          .join(',')
+      )
+    ];
+    // UTF-8 BOM 추가 → 한글 깨짐 방지
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = '공간목록.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function renderBarChart(rows) {
+    const sums = {};
+    rows.forEach(r => {
+      const dept = r['부서'];
+      sums[dept] = (sums[dept] || 0) + (Number(r['면적']) || 0);
+    });
+    const sorted = Object.entries(sums).sort((a, b) => b[1] - a[1]);
+    const max = sorted[0]?.[1] || 1;
+
+    document.getElementById('dept-chart').innerHTML = sorted.map(([dept, sum]) => `
+      <div class="bar-row">
+        <div class="bar-label">${dept}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(sum / max * 100).toFixed(1)}%"></div></div>
+        <div class="bar-val">${sum.toLocaleString()} ㎡</div>
+      </div>`).join('');
+  }
+
+  filterSearch.addEventListener('input',  applyFilter);
+  filterDept.addEventListener('change',   applyFilter);
+  filterType.addEventListener('change',   applyFilter);
+  filterReset.addEventListener('click', () => {
+    filterSearch.value = '';
+    filterDept.value   = '';
+    filterType.value   = '';
+    applyFilter();
+  });
+  csvBtn.addEventListener('click', downloadCSV);
+
+  if (_authToken) loadSpaceData();
+</script>
+</body>
+</html>
